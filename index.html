@@ -86,7 +86,7 @@
     <h1>📋 Ирц бүртгэл</h1>
     <p class="small">Та хэн бэ?</p>
     <button class="full role" onclick="pickRole('teacher')">👩‍🏫 Багшаар бүртгүүлэх / нэвтрэх</button>
-    <button class="full role green" onclick="pickRole('student')">🎒 Сурагчаар бүртгүүлэх</button>
+    <button class="full role green" onclick="pickRole('student')">🎒 Сурагчаар бүртгүүлэх / нэвтрэх</button>
   </div>
 
   <!-- Сурагч бүртгүүлэх -->
@@ -97,13 +97,23 @@
     <input id="srName" placeholder="Жишээ: Д.Тэмүүлэн">
     <label>Анги</label>
     <input id="srClass" placeholder="Жишээ: 10А">
+    <label>Утасны дугаар</label>
+    <input id="srPhone" type="tel" inputmode="numeric" maxlength="8" placeholder="99112233">
     <button class="full green" onclick="studentRegister()">Бүртгүүлэх</button>
-    <p class="small" id="srMsg"></p>
-    <div id="myListWrap" class="hidden">
-      <h2 style="margin-top:18px">Энэ утсанд бүртгэлтэй сурагчид</h2>
-      <ul class="list" id="myList"></ul>
-    </div>
     <button class="full sec" onclick="pickRole(null)">← Буцах</button>
+    <p class="small" id="srMsg"></p>
+  </div>
+
+  <!-- Сурагч нэвтрэх (дугаараар) -->
+  <div class="card hidden" id="studentLoginCard">
+    <h1>🎒 Сурагч нэвтрэх</h1>
+    <p class="small">Энэ утсанд <b id="slWho"></b> бүртгэлтэй байна. Утасны дугаараараа нэвтэрнэ үү.</p>
+    <label>Утасны дугаар</label>
+    <input id="slPhone" type="tel" inputmode="numeric" maxlength="8" placeholder="99112233">
+    <button class="full green" onclick="studentLogin()">Нэвтрэх</button>
+    <button class="full sec" onclick="pickRole(null)">← Буцах</button>
+    <p class="small" id="slMsg"></p>
+    <p class="small" style="margin-top:16px"><a href="#" onclick="resetDevice();return false" style="color:var(--mut)">Энэ утасны бүртгэлийг устгах</a></p>
   </div>
 
   <!-- Сурагчийн QR карт -->
@@ -115,7 +125,7 @@
     <div style="font-size:30px;font-weight:800;letter-spacing:3px" id="scCode"></div>
     <p class="small">Сургуульд ирэхдээ энэ QR-ыг багшид уншуулна уу.</p>
     <button class="full sec" onclick="downloadMyQR()">⬇️ QR зураг татах</button>
-    <button class="full sec" onclick="pickRole('student')">← Буцах</button>
+    <button class="full sec" onclick="pickRole(null)">← Гарах</button>
   </div>
 
   <!-- Багш нэвтрэх -->
@@ -365,10 +375,13 @@ function tick(){
 function pickRole(r){
   roleCard.classList.toggle('hidden', r!==null);
   teacherCard.classList.toggle('hidden', r!=='teacher');
-  studentRegCard.classList.toggle('hidden', r!=='student');
+  const me = getMine();
+  // Энэ утсанд сурагч бүртгэлтэй бол нэвтрэх, үгүй бол бүртгүүлэх
+  studentRegCard.classList.toggle('hidden', !(r==='student' && !me));
+  studentLoginCard.classList.toggle('hidden', !(r==='student' && me));
   studentCard.classList.add('hidden');
-  lgMsg.textContent=''; srMsg.textContent='';
-  if(r==='student'){ srName.value=''; srClass.value=''; renderMyList(); }
+  lgMsg.textContent=''; srMsg.textContent=''; slMsg.textContent=''; slPhone.value='';
+  if(me) slWho.textContent = me.name+' ('+me.cls+')';
 }
 
 /* ================== СУРАГЧ ӨӨРӨӨ БҮРТГҮҮЛЭХ ================== */
@@ -379,54 +392,45 @@ function randomCode(){
   const a=new Uint32Array(6); crypto.getRandomValues(a);
   a.forEach(n=>c+=ch[n%ch.length]); return 'S'+c;
 }
-// Нэг утсанд олон сурагч бүртгүүлж болно — хүн бүр тусдаа код, тусдаа QR авна
-const MY_KEY='irts_my_students';
+// Нэг утсанд НЭГ сурагч — утасны дугаараараа бүртгүүлж, дараа нь тэр дугаараараа нэвтэрнэ
+const MY_KEY='irts_my_student';
 function getMine(){
-  try{
-    const l = JSON.parse(localStorage.getItem(MY_KEY));
-    if(Array.isArray(l)) return l;
-  }catch(e){}
-  try{ const old = JSON.parse(localStorage.getItem('irts_me')); if(old) return [old]; }catch(e){}  // хуучин хувилбараас шилжүүлэх
-  return [];
+  try{ const m = JSON.parse(localStorage.getItem(MY_KEY)); if(m && m.code) return m; }catch(e){}
+  return null;
 }
-function saveMine(l){ localStorage.setItem(MY_KEY, JSON.stringify(l)); localStorage.removeItem('irts_me'); }
-let shownCode=null;
-function getMe(){ return getMine().find(s=>s.code===shownCode) || null; }
+function getMe(){ return getMine(); }
+function validPhone(p){ return /^\d{8}$/.test(p); }
 
-function studentRegister(){
-  const name=srName.value.trim(), cls=srClass.value.trim().toUpperCase();
+async function studentRegister(){
+  if(getMine()){ pickRole('student'); return; }
+  const name=srName.value.trim(), cls=srClass.value.trim().toUpperCase(), phone=srPhone.value.trim();
   if(name.length<2){ srMsg.textContent='Нэрээ оруулна уу.'; return; }
   if(!cls){ srMsg.textContent='Ангиа оруулна уу.'; return; }
-  const mine=getMine();
-  const same=mine.find(s=>s.name.toLowerCase()===name.toLowerCase() && s.cls===cls);
-  if(same){ srMsg.textContent='Энэ сурагч аль хэдийн бүртгэлтэй тул QR-ыг нь харууллаа.'; showStudentCard(same.code); return; }
-  const used=new Set([...mine.map(s=>s.code), ...db.students.map(s=>s.code)]);
-  let code; do{ code=randomCode(); }while(used.has(code));   // давхардахгүй код
-  mine.push({code, name, cls, created:now().getTime()}); saveMine(mine);
-  showStudentCard(code);
+  if(!validPhone(phone)){ srMsg.textContent='Утасны дугаар 8 оронтой байна.'; return; }
+  const used=new Set(db.students.map(s=>s.code));
+  let code; do{ code=randomCode(); }while(used.has(code));
+  const me={code, name, cls, phone: await hash('ph:'+phone), last4: phone.slice(-4), created:now().getTime()};
+  localStorage.setItem(MY_KEY, JSON.stringify(me));
+  showStudentCard();
 }
-function renderMyList(){
-  const mine=getMine();
-  myListWrap.classList.toggle('hidden', !mine.length);
-  myList.innerHTML = mine.map(s=>`
-    <li>
-      <div><div class="nm">${esc(s.name)}</div><div class="sub">${esc(s.code)} · ${esc(s.cls)}</div></div>
-      <div style="display:flex;gap:6px">
-        <button style="padding:8px 12px" onclick="showStudentCard('${s.code}')">QR</button>
-        <button class="sec" style="padding:8px 10px" onclick="removeMine('${s.code}')">🗑</button>
-      </div>
-    </li>`).join('');
+async function studentLogin(){
+  const me=getMine(), phone=slPhone.value.trim();
+  if(!me) return pickRole('student');
+  if(!validPhone(phone)){ slMsg.textContent='Утасны дугаар 8 оронтой байна.'; return; }
+  if(me.phone !== await hash('ph:'+phone)){ slMsg.textContent='Дугаар буруу байна. Энэ утас өөр сурагчийн дугаараар бүртгэлтэй.'; return; }
+  showStudentCard();
 }
-function removeMine(code){
-  const s=getMine().find(x=>x.code===code);
-  if(!confirm(s.name+'-ийн QR-ыг энэ утаснаас устгах уу?')) return;
-  saveMine(getMine().filter(x=>x.code!==code)); renderMyList();
+function resetDevice(){
+  const me=getMine(); if(!me) return;
+  if(!confirm(me.name+'-ийн бүртгэлийг энэ утаснаас устгах уу? Шинэ QR авах шаардлагатай болно.')) return;
+  localStorage.removeItem(MY_KEY); pickRole('student');
 }
-function showStudentCard(code){
-  shownCode=code; const me=getMe(); if(!me) return;
+function showStudentCard(){
+  const me=getMe(); if(!me) return;
+  studentLoginCard.classList.add('hidden');
   roleCard.classList.add('hidden'); studentRegCard.classList.add('hidden'); teacherCard.classList.add('hidden');
   studentCard.classList.remove('hidden');
-  scName.textContent=me.name; scSub.textContent=me.cls+' анги'; scCode.textContent=me.code;
+  scName.textContent=me.name; scSub.textContent=me.cls+' анги · утас ****'+(me.last4||''); scCode.textContent=me.code;
   scQR.innerHTML=''; new QRCode(scQR,{text:qrPayload(me),width:240,height:240,correctLevel:QRCode.CorrectLevel.M});
 }
 function downloadMyQR(){ downloadFrom(scQR, getMe()); }
@@ -688,7 +692,6 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) syncTime
 manualCode.addEventListener('keydown',e=>{ if(e.key==='Enter') manualCheckIn(); });
 lgPin.addEventListener('keydown',e=>{ if(e.key==='Enter') login(); });
 if(currentTeacher && db.teachers.some(t=>t.name===currentTeacher)) enterApp();
-else if(getMine().length===1) showStudentCard(getMine()[0].code);   // ганц сурагчтай утсанд QR шууд гарна
 </script>
 </body>
 </html>
