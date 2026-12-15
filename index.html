@@ -7,6 +7,7 @@
 <title>Ирц бүртгэл — QR</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
   :root{--bg:#f1f5f9;--card:#fff;--pri:#1e3a8a;--pri2:#2563eb;--ok:#16a34a;--late:#dc2626;--warn:#d97706;--txt:#0f172a;--mut:#64748b;--line:#e2e8f0}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -154,6 +155,7 @@
       <div style="text-align:right">
         <div id="sync">⏳ Цаг тааруулж байна…</div>
         <div id="teacherName" style="margin-top:4px"></div>
+        <div id="cloudBadge" style="font-size:11px;margin-top:3px;opacity:.9"></div>
       </div>
     </div>
   </header>
@@ -275,6 +277,12 @@
 <div class="toast" id="toast"></div>
 
 <script>
+/* ================== SUPABASE ТОХИРГОО ==================
+   Supabase → Project Settings → API хэсгээс "Project URL" болон "anon public" түлхүүрийг
+   энд хуулж тавина. Хоосон байвал апп зөвхөн тухайн утсан дээр ажиллана. */
+const SUPABASE_URL = "";        // жишээ: "https://abcdxyz.supabase.co"
+const SUPABASE_ANON_KEY = "";   // "eyJhbGciOi..." гэж эхэлдэг урт түлхүүр
+
 /* ================== ТОХИРГОО ================== */
 const TZ = 'Asia/Ulaanbaatar';
 const QR_PREFIX = 'IRTS:';
@@ -291,6 +299,128 @@ function load(){
 }
 function save(){ localStorage.setItem(KEY, JSON.stringify(db)); }
 let currentTeacher = sessionStorage.getItem('irts_teacher') || null;
+
+/* ================== НЭГДСЭН САН (Supabase) ================== */
+let sb = null;                       // Supabase холболт
+let cloudReady = Promise.resolve();  // эхний өгөгдөл ирэх хүртэл хүлээх
+let dayListenKey = null;
+const fetchedDays = new Set();
+function docId(s){ return String(s).toLowerCase(); }
+function recId(r){ return r.date+'_'+r.code; }
+function setCloudBadge(on, msg){
+  const el = document.getElementById('cloudBadge'); if(!el) return;
+  el.textContent = msg || (on ? '☁️ Нэгдсэн санд холбогдсон' : '📱 Зөвхөн энэ утсанд');
+}
+let cloudErrShown=false;
+function cloudErr(e){
+  console.warn('Supabase:', e);
+  setCloudBadge(false, '⚠️ Сантай холбогдсонгүй');
+  if(!cloudErrShown){ cloudErrShown=true; toast('Нэгдсэн сантай холбогдож чадсангүй'); }
+}
+
+// JS өгөгдөл ↔ хүснэгтийн мөр
+const KEYCOL = {teachers:'id', students:'code', records:'id', settings:'id'};
+function toRow(col, id, d){
+  if(col==='teachers') return {id, name:d.name, pin:d.pin};
+  if(col==='students') return {code:id, name:d.name, cls:d.cls||'', phone:d.phone||null, last4:d.last4||null};
+  if(col==='records')  return {id, code:d.code, date:d.date, ts:d.ts, time:d.time, late:d.late||0, teacher:d.by||'', src:d.src||''};
+  if(col==='settings') return {id, start:d.start, grace:+d.grace||0};
+}
+function fromRec(r){ return {code:r.code, date:r.date, ts:Number(r.ts), time:r.time, late:r.late, by:r.teacher, src:r.src}; }
+function fromStu(r){ const o={code:r.code, name:r.name, cls:r.cls||''}; if(r.phone){o.phone=r.phone;o.last4=r.last4;} return o; }
+
+// Илгээх дараалал: интернэт тасарсан үед хадгалаад, холбогдмогц илгээнэ
+const QKEY='irts_queue';
+let queue = (()=>{ try{ return JSON.parse(localStorage.getItem(QKEY))||[]; }catch(e){ return []; } })();
+function saveQ(){ localStorage.setItem(QKEY, JSON.stringify(queue)); }
+function cput(col, id, data, firstWins){ if(!sb) return; queue.push({op:'up', col, row:toRow(col,id,data), firstWins:!!firstWins}); saveQ(); flushQ(); }
+function cdel(col, id){ if(!sb) return; queue.push({op:'del', col, id}); saveQ(); flushQ(); }
+function cloudCheckIn(rec){ cput('records', recId(rec), rec, true); }   // хоёр багш зэрэг уншуулсан ч эхнийх нь үлдэнэ
+let flushing=false;
+async function flushQ(){
+  if(!sb || flushing || !queue.length) return;
+  flushing=true;
+  try{
+    while(queue.length){
+      const j = queue[0]; let res;
+      if(j.op==='up') res = await sb.from(j.col).upsert(j.row, {onConflict:KEYCOL[j.col], ignoreDuplicates:j.firstWins});
+      else res = await sb.from(j.col).delete().eq(KEYCOL[j.col], j.id);
+      if(res.error){
+        if(/fetch|network|Failed/i.test(res.error.message||'')) throw res.error;   // сүлжээ — дараа дахин оролдоно
+        console.warn('Supabase алдаа, алгаслаа:', res.error, j);                    // буруу мөр — дарааллыг гацаахгүй
+      }
+      queue.shift(); saveQ();
+    }
+    setCloudBadge(true);
+  }catch(e){ setCloudBadge(false, '⏳ Интернэт хүлээж байна ('+queue.length+')'); }
+  flushing=false;
+}
+
+async function loadTable(t){
+  if(t==='teachers'){
+    const {data,error} = await sb.from('teachers').select('name,pin'); if(error) throw error;
+    if(!data.length && db.teachers.length) db.teachers.forEach(x=>cput('teachers', docId(x.name), x));  // анх: утсан дээрхийг санд хуулна
+    else db.teachers = data;
+  }
+  if(t==='students'){
+    const {data,error} = await sb.from('students').select('*'); if(error) throw error;
+    if(!data.length && db.students.length) db.students.forEach(x=>cput('students', x.code, x));
+    else db.students = data.map(fromStu);
+    refreshViews();
+  }
+  if(t==='settings'){
+    const {data,error} = await sb.from('settings').select('*').eq('id','main'); if(error) throw error;
+    if(data.length){ db.settings = {start:data[0].start, grace:data[0].grace}; fillSettings(); }
+    else cput('settings','main', db.settings);
+  }
+  save();
+}
+async function loadDay(key){
+  const {data,error} = await sb.from('records').select('*').eq('date',key); if(error) throw error;
+  const list = data.map(fromRec);
+  const pending = new Set(queue.filter(j=>j.col==='records' && j.op==='up').map(j=>j.row.code+'|'+j.row.date));
+  const local = db.records.filter(r=>r.date===key && !list.some(x=>x.code===r.code));
+  local.filter(r=>!pending.has(r.code+'|'+r.date)).forEach(r=>cloudCheckIn(r));   // санд ороогүй үлдсэнийг илгээнэ
+  db.records = db.records.filter(r=>r.date!==key).concat(list, local);
+  save(); refreshViews();
+}
+function listenDay(key){ if(!sb) return; dayListenKey = key; loadDay(key).catch(cloudErr); }
+function fetchDay(key){
+  if(!sb || key===dayListenKey || fetchedDays.has(key)) return;
+  fetchedDays.add(key); loadDay(key).catch(e=>{ fetchedDays.delete(key); cloudErr(e); });
+}
+
+function initCloud(){
+  if(!SUPABASE_URL || !SUPABASE_ANON_KEY || !window.supabase){ setCloudBadge(false); return; }
+  try{ sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY); }
+  catch(e){ sb=null; cloudErr(e); return; }
+  setCloudBadge(true);
+  cloudReady = Promise.race([
+    Promise.all(['teachers','students','settings'].map(t=>loadTable(t).catch(cloudErr))),
+    new Promise(r=>setTimeout(r,7000))
+  ]);
+  listenDay(dateKey(now()));
+  flushQ();
+  // Бусад багшийн өөрчлөлтийг шууд (realtime) хүлээж авна
+  const timers={};
+  const later=(k,fn)=>{ clearTimeout(timers[k]); timers[k]=setTimeout(()=>fn().catch(cloudErr),400); };
+  sb.channel('irts').on('postgres_changes',{event:'*',schema:'public'}, p=>{
+    if(p.table==='records') later('r', ()=>loadDay(dayListenKey));
+    else later(p.table, ()=>loadTable(p.table));
+  }).subscribe();
+  window.addEventListener('online', flushQ);
+  setInterval(flushQ, 20000);
+  setInterval(()=>{ if(!document.hidden) loadDay(dayListenKey).catch(()=>{}); }, 60000);  // realtime тасарсан үед нөөц
+}
+function refreshViews(){
+  if(!window.appView || appView.classList.contains('hidden')) return;
+  renderRecent();
+  if(!document.getElementById('tab-students').classList.contains('hidden')) renderStudents();
+  if(!document.getElementById('tab-today').classList.contains('hidden')){ fillClassFilter(); renderToday(); }
+}
+function fillSettings(){
+  if(window.setStart && currentTeacher){ setStart.value = db.settings.start; setGrace.value = db.settings.grace; }
+}
 
 /* ================== ДЭЛХИЙН ЦАГ ================== */
 let timeOffset = 0;        // серверийн цаг − утасны цаг (мс)
@@ -369,6 +499,7 @@ function tick(){
   const d = now();
   document.getElementById('clock').textContent = fmtTime(d);
   document.getElementById('date').textContent = fmtDateLong(d);
+  if(sb && dayListenKey && dateKey(d)!==dayListenKey) listenDay(dateKey(d));   // шөнө 00:00-д шинэ өдөр
 }
 
 /* ================== ҮҮРЭГ СОНГОХ ================== */
@@ -407,10 +538,24 @@ async function studentRegister(){
   if(name.length<2){ srMsg.textContent='Нэрээ оруулна уу.'; return; }
   if(!cls){ srMsg.textContent='Ангиа оруулна уу.'; return; }
   if(!validPhone(phone)){ srMsg.textContent='Утасны дугаар 8 оронтой байна.'; return; }
+  const ph = await hash('ph:'+phone);
+  // Энэ дугаар өөр утсаар бүртгүүлсэн бол тэр бүртгэлээр нь оруулна (шинэ QR үүсгэхгүй)
+  if(sb){
+    try{
+      const {data:q, error} = await sb.from('students').select('*').eq('phone',ph).limit(1);
+      if(error) throw error;
+      if(q.length){
+        const s = q[0];
+        localStorage.setItem(MY_KEY, JSON.stringify({code:s.code, name:s.name, cls:s.cls, phone:ph, last4:phone.slice(-4)}));
+        toast('Энэ дугаар бүртгэлтэй байсан — таны QR-ыг сэргээлээ'); showStudentCard(); return;
+      }
+    }catch(e){ cloudErr(e); }
+  }
   const used=new Set(db.students.map(s=>s.code));
   let code; do{ code=randomCode(); }while(used.has(code));
-  const me={code, name, cls, phone: await hash('ph:'+phone), last4: phone.slice(-4), created:now().getTime()};
+  const me={code, name, cls, phone: ph, last4: phone.slice(-4), created:now().getTime()};
   localStorage.setItem(MY_KEY, JSON.stringify(me));
+  cput('students', code, {code, name, cls, phone: ph, last4: me.last4});   // багш нарын жагсаалтад шууд орно
   showStudentCard();
 }
 async function studentLogin(){
@@ -444,6 +589,7 @@ async function hash(s){
   let h=0; for(const c of s) h=(h*31+c.charCodeAt(0))|0; return 'w'+h;
 }
 async function login(){
+  lgMsg.textContent='…'; await cloudReady; lgMsg.textContent='';
   const n = lgName.value.trim(), p = lgPin.value.trim();
   const t = db.teachers.find(x=>x.name.toLowerCase()===n.toLowerCase());
   if(!t){ lgMsg.textContent='Ийм багш бүртгэлгүй байна. «Шинэ багш бүртгүүлэх» дарна уу.'; return; }
@@ -451,11 +597,13 @@ async function login(){
   currentTeacher = t.name; sessionStorage.setItem('irts_teacher', t.name); enterApp();
 }
 async function registerTeacher(){
+  lgMsg.textContent='…'; await cloudReady; lgMsg.textContent='';
   const n = lgName.value.trim(), p = lgPin.value.trim();
   if(n.length<2){ lgMsg.textContent='Нэрээ оруулна уу.'; return; }
   if(!/^\d{4,}$/.test(p)){ lgMsg.textContent='ПИН нь дор хаяж 4 оронтой тоо байна.'; return; }
   if(db.teachers.some(x=>x.name.toLowerCase()===n.toLowerCase())){ lgMsg.textContent='Энэ нэртэй багш бүртгэлтэй байна.'; return; }
-  db.teachers.push({name:n, pin: await hash(n.toLowerCase()+':'+p)}); save();
+  const t = {name:n, pin: await hash(n.toLowerCase()+':'+p)};
+  db.teachers.push(t); save(); cput('teachers', docId(n), t);
   currentTeacher = n; sessionStorage.setItem('irts_teacher', n); enterApp();
 }
 function logout(){
@@ -491,13 +639,13 @@ function addStudent(){
   if(!name){ toast('Нэр оруулна уу'); return; }
   if(!/^[A-Z0-9_-]{2,20}$/.test(code)){ toast('Код зөвхөн латин үсэг, тоо байна'); return; }
   if(db.students.some(s=>s.code===code)){ toast('Энэ код давхардсан байна'); return; }
-  db.students.push({code,name,cls}); save();
+  db.students.push({code,name,cls}); save(); cput('students', code, {code,name,cls});
   stName.value=''; stCode.value=''; renderStudents(); toast(name+' нэмэгдлээ — '+code);
 }
 function delStudent(code){
   const s = db.students.find(x=>x.code===code);
   if(!confirm(s.name+' ('+code+')-г устгах уу?')) return;
-  db.students = db.students.filter(x=>x.code!==code); save(); renderStudents();
+  db.students = db.students.filter(x=>x.code!==code); save(); cdel('students', code); renderStudents();
 }
 function renderStudents(){
   const q = (stSearch.value||'').toLowerCase();
@@ -573,7 +721,8 @@ function onScan(text){
   const code = (c||'').trim().toUpperCase();
   // Сурагч өөрийн утсаар бүртгүүлсэн бол багшийн жагсаалтад автоматаар нэмнэ
   if(code && name && !db.students.some(s=>s.code===code)){
-    db.students.push({code, name:name.trim(), cls:(cls||'').trim().toUpperCase()}); save();
+    const ns = {code, name:name.trim(), cls:(cls||'').trim().toUpperCase()};
+    db.students.push(ns); save(); cput('students', code, ns);
     toast('Шинэ сурагч нэмэгдлээ: '+name);
   }
   checkIn(code);
@@ -600,8 +749,8 @@ function checkIn(code){
     feedback(false); return;
   }
   const lateMin = evalLate(d);
-  db.records.push({code, date:key, ts:d.getTime(), time:fmtTime(d), late:lateMin, by:currentTeacher, src:syncSource});
-  save();
+  const rec = {code, date:key, ts:d.getTime(), time:fmtTime(d), late:lateMin, by:currentTeacher, src:syncSource};
+  db.records.push(rec); save(); cloudCheckIn(rec);
   if(lateMin>0) showResult('late',`<b>${esc(s.name)}</b>${fmtTime(d)}-д ирсэн · ⏰ ${durText(lateMin)} хоцорсон`);
   else showResult('ok',`<b>${esc(s.name)}</b>${fmtTime(d)}-д ирсэн · ✅ Цагтаа`);
   feedback(true); renderRecent();
@@ -635,6 +784,7 @@ function fillClassFilter(){
 }
 function renderToday(){
   const key = viewDate.value || dateKey(now()), cf = classFilter.value;
+  fetchDay(key);
   const studs = db.students.filter(s=>!cf || s.cls===cf);
   const recs = db.records.filter(r=>r.date===key);
   let ok=0, late=0, abs=0;
@@ -662,7 +812,7 @@ function exportCSV(){
 function saveSettings(){
   db.settings.start = setStart.value || '08:00';
   db.settings.grace = Math.max(0, +setGrace.value||0);
-  save(); toast('Хадгалагдлаа');
+  save(); cput('settings','main', db.settings); toast('Хадгалагдлаа');
 }
 function backup(){
   download(new Blob([JSON.stringify(db,null,1)],{type:'application/json'}), 'irts_noots_'+dateKey(now())+'.json');
@@ -675,6 +825,8 @@ function restore(e){
       if(!d.students||!d.records) throw 0;
       if(!confirm('Одоогийн өгөгдлийг нөөцөөр солих уу?')) return;
       db = d; save(); toast('Сэргээгдлээ'); renderStudents(); renderRecent();
+      if(sb){ d.teachers.forEach(t=>cput('teachers',docId(t.name),t)); d.students.forEach(s=>cput('students',s.code,s));
+              d.records.forEach(r=>cput('records',recId(r),r)); cput('settings','main',d.settings); }
     }catch(x){ toast('Файл буруу байна'); } };
   rd.readAsText(f); e.target.value='';
 }
@@ -686,12 +838,14 @@ let tt; function toast(m){ const t=document.getElementById('toast'); t.textConte
 
 /* ================== ЭХЛҮҮЛЭХ ================== */
 setInterval(tick, 250); tick();
+initCloud();
 syncTime();
 setInterval(syncTime, 10*60*1000);            // 10 минут тутам дахин тааруулна
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) syncTime(); });
 manualCode.addEventListener('keydown',e=>{ if(e.key==='Enter') manualCheckIn(); });
 lgPin.addEventListener('keydown',e=>{ if(e.key==='Enter') login(); });
 if(currentTeacher && db.teachers.some(t=>t.name===currentTeacher)) enterApp();
+setCloudBadge(!!sb);
 </script>
 </body>
 </html>
