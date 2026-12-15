@@ -60,6 +60,9 @@
   .login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(160deg,#1e3a8a,#2563eb)}
   .login-wrap .card{width:100%;max-width:380px}
   .login-wrap h1{margin:0 0 4px;font-size:22px}
+  .login-wrap .card{margin:0}
+  button.role{padding:18px;font-size:17px;margin-top:14px}
+  button.green{background:var(--ok)}
   #qrModal{position:fixed;inset:0;background:rgba(15,23,42,.7);display:flex;align-items:center;justify-content:center;z-index:20;padding:20px}
   #qrModal .card{max-width:360px;width:100%;text-align:center}
   .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;opacity:0;transition:.25s;pointer-events:none}
@@ -78,8 +81,42 @@
 
 <!-- ===== НЭВТРЭХ ===== -->
 <div id="loginView" class="login-wrap">
-  <div class="card">
+  <!-- Эхлэх: үүрэг сонгох -->
+  <div class="card" id="roleCard">
     <h1>📋 Ирц бүртгэл</h1>
+    <p class="small">Та хэн бэ?</p>
+    <button class="full role" onclick="pickRole('teacher')">👩‍🏫 Багшаар бүртгүүлэх / нэвтрэх</button>
+    <button class="full role green" onclick="pickRole('student')">🎒 Сурагчаар бүртгүүлэх</button>
+  </div>
+
+  <!-- Сурагч бүртгүүлэх -->
+  <div class="card hidden" id="studentRegCard">
+    <h1>🎒 Сурагч бүртгүүлэх</h1>
+    <p class="small">Бүртгүүлсний дараа танд код болон QR олгоно</p>
+    <label>Овог нэр</label>
+    <input id="srName" placeholder="Жишээ: Д.Тэмүүлэн">
+    <label>Анги</label>
+    <input id="srClass" placeholder="Жишээ: 10А">
+    <button class="full green" onclick="studentRegister()">Бүртгүүлэх</button>
+    <button class="full sec" onclick="pickRole(null)">← Буцах</button>
+    <p class="small" id="srMsg"></p>
+  </div>
+
+  <!-- Сурагчийн QR карт -->
+  <div class="card hidden" id="studentCard" style="text-align:center">
+    <h1>🎒 Миний ирцийн QR</h1>
+    <div class="nm" id="scName" style="font-size:20px;margin-top:8px"></div>
+    <div class="sub" id="scSub"></div>
+    <div class="qrbox"><div class="q" id="scQR"></div></div>
+    <div style="font-size:30px;font-weight:800;letter-spacing:3px" id="scCode"></div>
+    <p class="small">Сургуульд ирэхдээ энэ QR-ыг багшид уншуулна уу.</p>
+    <button class="full sec" onclick="downloadMyQR()">⬇️ QR зураг татах</button>
+    <button class="full sec" onclick="studentLogout()">← Гарах</button>
+  </div>
+
+  <!-- Багш нэвтрэх -->
+  <div class="card hidden" id="teacherCard">
+    <h1>👩‍🏫 Багш</h1>
     <p class="small">Багшийн нэвтрэх хэсэг</p>
     <label>Багшийн нэр</label>
     <input id="lgName" autocomplete="username" placeholder="Жишээ: Б.Сараа">
@@ -87,6 +124,7 @@
     <input id="lgPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••">
     <button class="full" onclick="login()">Нэвтрэх</button>
     <button class="full sec" onclick="registerTeacher()">Шинэ багш бүртгүүлэх</button>
+    <button class="full sec" onclick="pickRole(null)">← Буцах</button>
     <p class="small" id="lgMsg"></p>
   </div>
 </div>
@@ -319,6 +357,46 @@ function tick(){
   document.getElementById('date').textContent = fmtDateLong(d);
 }
 
+/* ================== ҮҮРЭГ СОНГОХ ================== */
+function pickRole(r){
+  roleCard.classList.toggle('hidden', r!==null);
+  teacherCard.classList.toggle('hidden', r!=='teacher');
+  studentRegCard.classList.toggle('hidden', r!=='student');
+  studentCard.classList.add('hidden');
+  lgMsg.textContent=''; srMsg.textContent='';
+}
+
+/* ================== СУРАГЧ ӨӨРӨӨ БҮРТГҮҮЛЭХ ================== */
+// QR дотор: IRTS:КОД|Нэр|Анги  → багшийн утсанд урьдчилан бүртгэлгүй байсан ч уншихад автоматаар нэмэгдэнэ
+function qrPayload(s){ return QR_PREFIX + s.code + '|' + s.name + '|' + (s.cls||''); }
+function randomCode(){
+  const ch='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c='';
+  const a=new Uint32Array(6); crypto.getRandomValues(a);
+  a.forEach(n=>c+=ch[n%ch.length]); return 'S'+c;
+}
+const ME_KEY='irts_me';
+function getMe(){ try{ return JSON.parse(localStorage.getItem(ME_KEY)); }catch(e){ return null; } }
+function studentRegister(){
+  const name=srName.value.trim(), cls=srClass.value.trim().toUpperCase();
+  if(name.length<2){ srMsg.textContent='Нэрээ оруулна уу.'; return; }
+  if(!cls){ srMsg.textContent='Ангиа оруулна уу.'; return; }
+  const me={code:randomCode(), name, cls, created:now().getTime()};
+  localStorage.setItem(ME_KEY, JSON.stringify(me));
+  showStudentCard();
+}
+function showStudentCard(){
+  const me=getMe(); if(!me) return;
+  roleCard.classList.add('hidden'); studentRegCard.classList.add('hidden'); teacherCard.classList.add('hidden');
+  studentCard.classList.remove('hidden');
+  scName.textContent=me.name; scSub.textContent=me.cls+' анги'; scCode.textContent=me.code;
+  scQR.innerHTML=''; new QRCode(scQR,{text:qrPayload(me),width:240,height:240,correctLevel:QRCode.CorrectLevel.M});
+}
+function downloadMyQR(){ downloadFrom(scQR, getMe()); }
+function studentLogout(){
+  if(!confirm('Гарвал энэ утсан дээрх таны QR устана. Кодоо тэмдэглэж авсан уу?')) return;
+  localStorage.removeItem(ME_KEY); pickRole(null);
+}
+
 /* ================== НЭВТРЭХ ================== */
 async function hash(s){
   if(crypto.subtle){
@@ -344,7 +422,7 @@ async function registerTeacher(){
 }
 function logout(){
   stopCamera(); sessionStorage.removeItem('irts_teacher'); currentTeacher=null;
-  appView.classList.add('hidden'); loginView.classList.remove('hidden'); lgPin.value='';
+  appView.classList.add('hidden'); loginView.classList.remove('hidden'); lgPin.value=''; pickRole(null);
 }
 function enterApp(){
   loginView.classList.add('hidden'); appView.classList.remove('hidden');
@@ -404,12 +482,14 @@ let qrCurrent=null;
 function showQR(code){
   const s = db.students.find(x=>x.code===code); qrCurrent=s;
   qrName.textContent = s.name; qrSub.textContent = s.code+' · '+(s.cls||'');
-  qrImg.innerHTML=''; new QRCode(qrImg,{text:QR_PREFIX+s.code,width:240,height:240,correctLevel:QRCode.CorrectLevel.M});
+  qrImg.innerHTML=''; new QRCode(qrImg,{text:qrPayload(s),width:240,height:240,correctLevel:QRCode.CorrectLevel.M});
   qrModal.classList.remove('hidden');
 }
 function closeQR(){ qrModal.classList.add('hidden'); }
-function downloadQR(){
-  const c = qrImg.querySelector('canvas'); if(!c) return;
+function downloadQR(){ downloadFrom(qrImg, qrCurrent); }
+function downloadFrom(box, s){
+  const c = box.querySelector('canvas'); if(!c||!s) return;
+  qrCurrent = s;
   const out = document.createElement('canvas'); out.width=300; out.height=360;
   const x = out.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,300,360);
   x.drawImage(c,30,20,240,240); x.fillStyle='#000'; x.textAlign='center';
@@ -423,7 +503,7 @@ function printAllQR(){
   db.students.forEach(s=>{
     const d=document.createElement('div'); d.className='pc';
     const q=document.createElement('div'); d.appendChild(q);
-    new QRCode(q,{text:QR_PREFIX+s.code,width:150,height:150});
+    new QRCode(q,{text:qrPayload(s),width:150,height:150});
     d.insertAdjacentHTML('beforeend',`<div><b>${esc(s.name)}</b><br>${esc(s.code)} · ${esc(s.cls||'')}</div>`);
     printArea.appendChild(d);
   });
@@ -449,8 +529,15 @@ function onScan(text){
   const t = Date.now();
   if(text===lastCode && t-lastAt<3000) return;   // ижил кодыг 3 сек дотор дахин уншихгүй
   lastCode=text; lastAt=t;
-  let code = text.trim().toUpperCase();
-  if(code.startsWith(QR_PREFIX)) code = code.slice(QR_PREFIX.length);
+  let raw = text.trim();
+  if(raw.toUpperCase().startsWith(QR_PREFIX)) raw = raw.slice(QR_PREFIX.length);
+  const [c, name, cls] = raw.split('|');
+  const code = (c||'').trim().toUpperCase();
+  // Сурагч өөрийн утсаар бүртгүүлсэн бол багшийн жагсаалтад автоматаар нэмнэ
+  if(code && name && !db.students.some(s=>s.code===code)){
+    db.students.push({code, name:name.trim(), cls:(cls||'').trim().toUpperCase()}); save();
+    toast('Шинэ сурагч нэмэгдлээ: '+name);
+  }
   checkIn(code);
 }
 function manualCheckIn(){
@@ -567,6 +654,7 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) syncTime
 manualCode.addEventListener('keydown',e=>{ if(e.key==='Enter') manualCheckIn(); });
 lgPin.addEventListener('keydown',e=>{ if(e.key==='Enter') login(); });
 if(currentTeacher && db.teachers.some(t=>t.name===currentTeacher)) enterApp();
+else if(getMe()) showStudentCard();   // сурагч дахин нээхэд QR шууд гарна
 </script>
 </body>
 </html>
