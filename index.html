@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1e3a8a">
+<title>Ирц бүртгэл — QR</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  :root{--bg:#f1f5f9;--card:#fff;--pri:#1e3a8a;--pri2:#2563eb;--ok:#16a34a;--late:#dc2626;--warn:#d97706;--txt:#0f172a;--mut:#64748b;--line:#e2e8f0}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--txt);padding-bottom:76px}
+  header{position:sticky;top:0;z-index:5;background:var(--pri);color:#fff;padding:12px 16px calc(12px) ;padding-top:calc(12px + env(safe-area-inset-top))}
+  header .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  #clock{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:1px}
+  #date{font-size:13px;opacity:.85}
+  #sync{font-size:11px;padding:3px 8px;border-radius:99px;background:rgba(255,255,255,.18);white-space:nowrap}
+  #teacherName{font-size:13px;opacity:.9}
+  main{padding:14px;max-width:640px;margin:0 auto}
+  .card{background:var(--card);border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+  h2{font-size:18px;margin:0 0 12px}
+  label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+  input,select{width:100%;padding:12px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:#fff}
+  button{font-size:16px;padding:12px 16px;border:0;border-radius:10px;background:var(--pri2);color:#fff;font-weight:600;cursor:pointer}
+  button.sec{background:#e2e8f0;color:var(--txt)}
+  button.red{background:var(--late)}
+  button.full{width:100%;margin-top:12px}
+  .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .btns button{flex:1}
+  nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:5}
+  nav button{flex:1;background:none;color:var(--mut);border-radius:0;padding:10px 4px;font-size:12px;font-weight:500}
+  nav button span{display:block;font-size:20px;margin-bottom:2px}
+  nav button.on{color:var(--pri2)}
+  .hidden{display:none!important}
+  #reader{width:100%;border-radius:12px;overflow:hidden;background:#000;min-height:240px}
+  #result{margin-top:12px;padding:14px;border-radius:12px;font-size:16px;display:none}
+  #result.ok{display:block;background:#dcfce7;color:#14532d}
+  #result.late{display:block;background:#fee2e2;color:#7f1d1d}
+  #result.dup{display:block;background:#fef3c7;color:#78350f}
+  #result.err{display:block;background:#e2e8f0;color:#334155}
+  #result b{font-size:20px;display:block}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+  .stat{background:var(--card);border-radius:12px;padding:12px;text-align:center}
+  .stat b{display:block;font-size:24px}
+  .stat small{color:var(--mut)}
+  .list{list-style:none;padding:0;margin:0}
+  .list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
+  .list li:last-child{border-bottom:0}
+  .nm{font-weight:600}
+  .sub{font-size:12px;color:var(--mut)}
+  .tag{font-size:12px;padding:4px 8px;border-radius:99px;white-space:nowrap;font-weight:600}
+  .tag.ok{background:#dcfce7;color:var(--ok)}
+  .tag.late{background:#fee2e2;color:var(--late)}
+  .tag.abs{background:#f1f5f9;color:var(--mut)}
+  .tm{font-variant-numeric:tabular-nums;font-weight:700;text-align:right}
+  .qrbox{display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px}
+  .qrbox .q{background:#fff;padding:10px}
+  .small{font-size:12px;color:var(--mut)}
+  .login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(160deg,#1e3a8a,#2563eb)}
+  .login-wrap .card{width:100%;max-width:380px}
+  .login-wrap h1{margin:0 0 4px;font-size:22px}
+  #qrModal{position:fixed;inset:0;background:rgba(15,23,42,.7);display:flex;align-items:center;justify-content:center;z-index:20;padding:20px}
+  #qrModal .card{max-width:360px;width:100%;text-align:center}
+  .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:30;opacity:0;transition:.25s;pointer-events:none}
+  .toast.show{opacity:1}
+  .search{margin-bottom:10px}
+  @media print{
+    body *{visibility:hidden}
+    #printArea,#printArea *{visibility:visible}
+    #printArea{position:absolute;left:0;top:0;width:100%;display:grid!important;grid-template-columns:repeat(3,1fr);gap:16px;padding:16px}
+    #printArea .pc{border:1px dashed #999;padding:10px;text-align:center;break-inside:avoid}
+  }
+  #printArea{display:none}
+</style>
+</head>
+<body>
+
+<!-- ===== НЭВТРЭХ ===== -->
+<div id="loginView" class="login-wrap">
+  <div class="card">
+    <h1>📋 Ирц бүртгэл</h1>
+    <p class="small">Багшийн нэвтрэх хэсэг</p>
+    <label>Багшийн нэр</label>
+    <input id="lgName" autocomplete="username" placeholder="Жишээ: Б.Сараа">
+    <label>ПИН код (4+ орон)</label>
+    <input id="lgPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••">
+    <button class="full" onclick="login()">Нэвтрэх</button>
+    <button class="full sec" onclick="registerTeacher()">Шинэ багш бүртгүүлэх</button>
+    <p class="small" id="lgMsg"></p>
+  </div>
+</div>
+
+<!-- ===== ҮНДСЭН АПП ===== -->
+<div id="appView" class="hidden">
+  <header>
+    <div class="row">
+      <div>
+        <div id="clock">--:--:--</div>
+        <div id="date">—</div>
+      </div>
+      <div style="text-align:right">
+        <div id="sync">⏳ Цаг тааруулж байна…</div>
+        <div id="teacherName" style="margin-top:4px"></div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- СКАН -->
+    <section id="tab-scan">
+      <div class="card">
+        <h2>QR уншуулах</h2>
+        <div id="reader"></div>
+        <div class="btns">
+          <button id="camBtn" onclick="toggleCamera()">📷 Камер асаах</button>
+        </div>
+        <div id="result"></div>
+      </div>
+      <div class="card">
+        <h2>Кодоор гараар бүртгэх</h2>
+        <input id="manualCode" placeholder="Жишээ: S0001" autocapitalize="characters">
+        <button class="full" onclick="manualCheckIn()">Бүртгэх</button>
+      </div>
+      <div class="card">
+        <h2>Сүүлд ирсэн</h2>
+        <ul class="list" id="recentList"></ul>
+      </div>
+    </section>
+
+    <!-- ӨНӨӨДРИЙН ИРЦ -->
+    <section id="tab-today" class="hidden">
+      <div class="card">
+        <label style="margin-top:0">Огноо</label>
+        <input type="date" id="viewDate" onchange="renderToday()">
+        <label>Анги</label>
+        <select id="classFilter" onchange="renderToday()"></select>
+      </div>
+      <div class="stats">
+        <div class="stat"><b id="stOk" style="color:var(--ok)">0</b><small>Цагтаа</small></div>
+        <div class="stat"><b id="stLate" style="color:var(--late)">0</b><small>Хоцорсон</small></div>
+        <div class="stat"><b id="stAbs" style="color:var(--mut)">0</b><small>Ирээгүй</small></div>
+      </div>
+      <div class="card">
+        <ul class="list" id="todayList"></ul>
+        <div class="btns">
+          <button class="sec" onclick="exportCSV()">⬇️ CSV татах</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- СУРАГЧИД -->
+    <section id="tab-students" class="hidden">
+      <div class="card">
+        <h2>Сурагч нэмэх</h2>
+        <label>Овог нэр</label>
+        <input id="stName" placeholder="Жишээ: Д.Тэмүүлэн">
+        <label>Анги</label>
+        <input id="stClass" placeholder="Жишээ: 10А">
+        <label>Код (хоосон орхивол автоматаар)</label>
+        <input id="stCode" placeholder="S0001" autocapitalize="characters">
+        <button class="full" onclick="addStudent()">➕ Нэмэх</button>
+      </div>
+      <div class="card">
+        <h2>Сурагчдын жагсаалт (<span id="stCount">0</span>)</h2>
+        <input class="search" id="stSearch" placeholder="🔍 Нэр, код, анги хайх" oninput="renderStudents()">
+        <ul class="list" id="studentList"></ul>
+        <div class="btns">
+          <button class="sec" onclick="printAllQR()">🖨️ Бүх QR хэвлэх</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ТОХИРГОО -->
+    <section id="tab-settings" class="hidden">
+      <div class="card">
+        <h2>Хичээлийн цаг</h2>
+        <label>Хичээл эхлэх цаг</label>
+        <input type="time" id="setStart">
+        <label>Хоцролт тооцохгүй хугацаа (минут)</label>
+        <input type="number" id="setGrace" min="0" max="60">
+        <button class="full" onclick="saveSettings()">Хадгалах</button>
+      </div>
+      <div class="card">
+        <h2>Дэлхийн цаг</h2>
+        <p class="small" id="syncInfo">—</p>
+        <button class="full sec" onclick="syncTime(true)">🔄 Цаг дахин тааруулах</button>
+      </div>
+      <div class="card">
+        <h2>Өгөгдөл</h2>
+        <div class="btns">
+          <button class="sec" onclick="backup()">💾 Нөөц татах</button>
+          <button class="sec" onclick="document.getElementById('restoreFile').click()">📂 Нөөц сэргээх</button>
+        </div>
+        <input type="file" id="restoreFile" accept=".json" class="hidden" onchange="restore(event)">
+        <button class="full red" onclick="logout()">Гарах</button>
+      </div>
+    </section>
+  </main>
+
+  <nav>
+    <button class="on" data-tab="scan" onclick="showTab('scan')"><span>📷</span>Скан</button>
+    <button data-tab="today" onclick="showTab('today')"><span>📋</span>Ирц</button>
+    <button data-tab="students" onclick="showTab('students')"><span>👥</span>Сурагчид</button>
+    <button data-tab="settings" onclick="showTab('settings')"><span>⚙️</span>Тохиргоо</button>
+  </nav>
+</div>
+
+<!-- QR харуулах цонх -->
+<div id="qrModal" class="hidden" onclick="if(event.target===this)closeQR()">
+  <div class="card">
+    <div class="nm" id="qrName"></div>
+    <div class="sub" id="qrSub"></div>
+    <div class="qrbox"><div class="q" id="qrImg"></div></div>
+    <div class="btns">
+      <button class="sec" onclick="downloadQR()">⬇️ Татах</button>
+      <button onclick="closeQR()">Хаах</button>
+    </div>
+  </div>
+</div>
+
+<div id="printArea"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================== ТОХИРГОО ================== */
+const TZ = 'Asia/Ulaanbaatar';
+const QR_PREFIX = 'IRTS:';
+const KEY = 'irts_app_v1';
+
+/* ================== ӨГӨГДӨЛ ================== */
+let db = load();
+function load(){
+  try{
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if(d) return d;
+  }catch(e){}
+  return { teachers:[], students:[], records:[], settings:{start:'08:00', grace:0} };
+}
+function save(){ localStorage.setItem(KEY, JSON.stringify(db)); }
+let currentTeacher = sessionStorage.getItem('irts_teacher') || null;
+
+/* ================== ДЭЛХИЙН ЦАГ ================== */
+let timeOffset = 0;        // серверийн цаг − утасны цаг (мс)
+let syncSource = 'Утасны цаг';
+let syncedAt = null;
+
+function now(){ return new Date(Date.now() + timeOffset); }
+
+async function measure(fetcher){
+  const t0 = Date.now();
+  const serverMs = await fetcher();
+  const t1 = Date.now();
+  return { offset: serverMs - (t0 + t1) / 2, rtt: t1 - t0 };
+}
+const sources = [
+  { name:'worldtimeapi.org', fn: async()=>{
+      const r = await fetch('https://worldtimeapi.org/api/timezone/'+TZ, {cache:'no-store'});
+      const j = await r.json(); return j.unixtime*1000 + (new Date(j.datetime).getMilliseconds()||0);
+  }},
+  { name:'timeapi.io', fn: async()=>{
+      const r = await fetch('https://timeapi.io/api/Time/current/zone?timeZone=UTC', {cache:'no-store'});
+      const j = await r.json(); return Date.UTC(j.year,j.month-1,j.day,j.hour,j.minute,j.seconds,j.milliSeconds);
+  }},
+  { name:'Вэб серверийн цаг', fn: async()=>{
+      const r = await fetch(location.href.split('#')[0]+'?t='+Date.now(), {method:'HEAD', cache:'no-store'});
+      const d = r.headers.get('Date'); if(!d) throw 0; return new Date(d).getTime() + 500;
+  }}
+];
+
+async function syncTime(manual){
+  const el = document.getElementById('sync');
+  el.textContent = '⏳ Тааруулж байна…';
+  for(const s of sources){
+    try{
+      const m = await Promise.race([measure(s.fn), new Promise((_,rej)=>setTimeout(()=>rej('timeout'),5000))]);
+      if(!isFinite(m.offset)) throw 0;
+      timeOffset = m.offset; syncSource = s.name; syncedAt = new Date();
+      el.textContent = '🌐 Дэлхийн цагтай тааруулсан';
+      updateSyncInfo(m.rtt);
+      if(manual) toast('Цаг амжилттай тааруулагдлаа');
+      return;
+    }catch(e){}
+  }
+  timeOffset = 0; syncSource = 'Утасны цаг (интернэт алга)';
+  el.textContent = '⚠️ Утасны цаг';
+  updateSyncInfo();
+  if(manual) toast('Интернэтээс цаг авч чадсангүй');
+}
+function updateSyncInfo(rtt){
+  const diff = Math.round(timeOffset/1000);
+  document.getElementById('syncInfo').innerHTML =
+    'Эх сурвалж: <b>'+syncSource+'</b><br>'+
+    'Цагийн бүс: <b>'+TZ+' (UTC+8)</b><br>'+
+    'Утасны цагийн зөрүү: <b>'+(diff>0?'+':'')+diff+' сек</b>'+
+    (rtt!=null?'<br>Сүлжээний хоцрол: '+rtt+' мс':'')+
+    (syncedAt?'<br>Тааруулсан: '+fmtTime(new Date(syncedAt.getTime()+timeOffset)):'');
+}
+
+/* ================== ЦАГ ФОРМАТ ================== */
+function parts(d){
+  const p = new Intl.DateTimeFormat('en-GB',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,weekday:'short'}).formatToParts(d);
+  const o={}; p.forEach(x=>o[x.type]=x.value); if(o.hour==='24')o.hour='00'; return o;
+}
+function dateKey(d){ const o=parts(d); return o.year+'-'+o.month+'-'+o.day; }
+function fmtTime(d){ const o=parts(d); return o.hour+':'+o.minute+':'+o.second; }
+const WD = {Mon:'Даваа',Tue:'Мягмар',Wed:'Лхагва',Thu:'Пүрэв',Fri:'Баасан',Sat:'Бямба',Sun:'Ням'};
+function fmtDateLong(d){ const o=parts(d); return o.year+' оны '+(+o.month)+' сарын '+(+o.day)+', '+WD[o.weekday]; }
+function minutesOfDay(d){ const o=parts(d); return (+o.hour)*60 + (+o.minute) + (+o.second)/60; }
+function durText(min){
+  min = Math.floor(min);
+  const h = Math.floor(min/60), m = min%60;
+  return (h? h+' цаг ':'') + m+' минут';
+}
+
+function tick(){
+  const d = now();
+  document.getElementById('clock').textContent = fmtTime(d);
+  document.getElementById('date').textContent = fmtDateLong(d);
+}
+
+/* ================== НЭВТРЭХ ================== */
+async function hash(s){
+  if(crypto.subtle){
+    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+    return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+  }
+  let h=0; for(const c of s) h=(h*31+c.charCodeAt(0))|0; return 'w'+h;
+}
+async function login(){
+  const n = lgName.value.trim(), p = lgPin.value.trim();
+  const t = db.teachers.find(x=>x.name.toLowerCase()===n.toLowerCase());
+  if(!t){ lgMsg.textContent='Ийм багш бүртгэлгүй байна. «Шинэ багш бүртгүүлэх» дарна уу.'; return; }
+  if(t.pin !== await hash(n.toLowerCase()+':'+p)){ lgMsg.textContent='ПИН код буруу байна.'; return; }
+  currentTeacher = t.name; sessionStorage.setItem('irts_teacher', t.name); enterApp();
+}
+async function registerTeacher(){
+  const n = lgName.value.trim(), p = lgPin.value.trim();
+  if(n.length<2){ lgMsg.textContent='Нэрээ оруулна уу.'; return; }
+  if(!/^\d{4,}$/.test(p)){ lgMsg.textContent='ПИН нь дор хаяж 4 оронтой тоо байна.'; return; }
+  if(db.teachers.some(x=>x.name.toLowerCase()===n.toLowerCase())){ lgMsg.textContent='Энэ нэртэй багш бүртгэлтэй байна.'; return; }
+  db.teachers.push({name:n, pin: await hash(n.toLowerCase()+':'+p)}); save();
+  currentTeacher = n; sessionStorage.setItem('irts_teacher', n); enterApp();
+}
+function logout(){
+  stopCamera(); sessionStorage.removeItem('irts_teacher'); currentTeacher=null;
+  appView.classList.add('hidden'); loginView.classList.remove('hidden'); lgPin.value='';
+}
+function enterApp(){
+  loginView.classList.add('hidden'); appView.classList.remove('hidden');
+  teacherName.textContent = '👩‍🏫 '+currentTeacher;
+  setStart.value = db.settings.start; setGrace.value = db.settings.grace;
+  viewDate.value = dateKey(now());
+  renderRecent(); renderStudents();
+}
+
+/* ================== ТАБ ================== */
+function showTab(t){
+  ['scan','today','students','settings'].forEach(x=>document.getElementById('tab-'+x).classList.toggle('hidden',x!==t));
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
+  if(t!=='scan') stopCamera();
+  if(t==='today'){ fillClassFilter(); renderToday(); }
+  if(t==='students') renderStudents();
+  window.scrollTo(0,0);
+}
+
+/* ================== СУРАГЧ ================== */
+function nextCode(){
+  let max=0; db.students.forEach(s=>{const m=/^S(\d+)$/.exec(s.code); if(m) max=Math.max(max,+m[1]);});
+  return 'S'+String(max+1).padStart(4,'0');
+}
+function addStudent(){
+  const name = stName.value.trim(), cls = stClass.value.trim().toUpperCase();
+  let code = stCode.value.trim().toUpperCase() || nextCode();
+  if(!name){ toast('Нэр оруулна уу'); return; }
+  if(!/^[A-Z0-9_-]{2,20}$/.test(code)){ toast('Код зөвхөн латин үсэг, тоо байна'); return; }
+  if(db.students.some(s=>s.code===code)){ toast('Энэ код давхардсан байна'); return; }
+  db.students.push({code,name,cls}); save();
+  stName.value=''; stCode.value=''; renderStudents(); toast(name+' нэмэгдлээ — '+code);
+}
+function delStudent(code){
+  const s = db.students.find(x=>x.code===code);
+  if(!confirm(s.name+' ('+code+')-г устгах уу?')) return;
+  db.students = db.students.filter(x=>x.code!==code); save(); renderStudents();
+}
+function renderStudents(){
+  const q = (stSearch.value||'').toLowerCase();
+  const list = db.students
+    .filter(s=>(s.name+' '+s.code+' '+s.cls).toLowerCase().includes(q))
+    .sort((a,b)=>(a.cls||'').localeCompare(b.cls||'')||a.name.localeCompare(b.name));
+  stCount.textContent = db.students.length;
+  studentList.innerHTML = list.length ? list.map(s=>`
+    <li>
+      <div><div class="nm">${esc(s.name)}</div><div class="sub">${esc(s.code)} · ${esc(s.cls||'—')}</div></div>
+      <div style="display:flex;gap:6px">
+        <button class="sec" style="padding:8px 10px" onclick="showQR('${s.code}')">QR</button>
+        <button class="sec" style="padding:8px 10px" onclick="delStudent('${s.code}')">🗑</button>
+      </div>
+    </li>`).join('') : '<li class="sub">Сурагч алга</li>';
+}
+
+/* ================== QR ҮҮСГЭХ ================== */
+let qrCurrent=null;
+function showQR(code){
+  const s = db.students.find(x=>x.code===code); qrCurrent=s;
+  qrName.textContent = s.name; qrSub.textContent = s.code+' · '+(s.cls||'');
+  qrImg.innerHTML=''; new QRCode(qrImg,{text:QR_PREFIX+s.code,width:240,height:240,correctLevel:QRCode.CorrectLevel.M});
+  qrModal.classList.remove('hidden');
+}
+function closeQR(){ qrModal.classList.add('hidden'); }
+function downloadQR(){
+  const c = qrImg.querySelector('canvas'); if(!c) return;
+  const out = document.createElement('canvas'); out.width=300; out.height=360;
+  const x = out.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,300,360);
+  x.drawImage(c,30,20,240,240); x.fillStyle='#000'; x.textAlign='center';
+  x.font='bold 18px sans-serif'; x.fillText(qrCurrent.name,150,295);
+  x.font='15px sans-serif'; x.fillText(qrCurrent.code+'  '+(qrCurrent.cls||''),150,322);
+  const a=document.createElement('a'); a.href=out.toDataURL('image/png'); a.download=qrCurrent.code+'.png'; a.click();
+}
+function printAllQR(){
+  if(!db.students.length){ toast('Сурагч алга'); return; }
+  printArea.innerHTML='';
+  db.students.forEach(s=>{
+    const d=document.createElement('div'); d.className='pc';
+    const q=document.createElement('div'); d.appendChild(q);
+    new QRCode(q,{text:QR_PREFIX+s.code,width:150,height:150});
+    d.insertAdjacentHTML('beforeend',`<div><b>${esc(s.name)}</b><br>${esc(s.code)} · ${esc(s.cls||'')}</div>`);
+    printArea.appendChild(d);
+  });
+  setTimeout(()=>window.print(),400);
+}
+
+/* ================== СКАН ================== */
+let scanner=null, camOn=false, lastCode='', lastAt=0;
+async function toggleCamera(){ camOn ? stopCamera() : startCamera(); }
+async function startCamera(){
+  if(!window.isSecureContext){ showResult('err','Камер ажиллахын тулд сайт HTTPS дээр байх ёстой.'); return; }
+  try{
+    scanner = scanner || new Html5Qrcode('reader');
+    await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:230,height:230}},onScan,()=>{});
+    camOn=true; camBtn.textContent='⏹ Камер унтраах';
+  }catch(e){ showResult('err','Камер нээж чадсангүй. Зөвшөөрөл өгсөн эсэхээ шалгана уу.'); }
+}
+async function stopCamera(){
+  if(scanner && camOn){ try{ await scanner.stop(); }catch(e){} }
+  camOn=false; if(window.camBtn) camBtn.textContent='📷 Камер асаах';
+}
+function onScan(text){
+  const t = Date.now();
+  if(text===lastCode && t-lastAt<3000) return;   // ижил кодыг 3 сек дотор дахин уншихгүй
+  lastCode=text; lastAt=t;
+  let code = text.trim().toUpperCase();
+  if(code.startsWith(QR_PREFIX)) code = code.slice(QR_PREFIX.length);
+  checkIn(code);
+}
+function manualCheckIn(){
+  const c = manualCode.value.trim().toUpperCase(); if(!c) return;
+  checkIn(c); manualCode.value='';
+}
+
+/* ================== ИРЦ БҮРТГЭХ ================== */
+function evalLate(d){
+  const [h,m] = db.settings.start.split(':').map(Number);
+  const startMin = h*60+m, arr = minutesOfDay(d);
+  const late = arr - startMin;
+  return late > (+db.settings.grace||0) ? Math.floor(late) : 0;
+}
+function checkIn(code){
+  const s = db.students.find(x=>x.code===code);
+  if(!s){ showResult('err','❓ <b>Код олдсонгүй</b>'+esc(code)); feedback(false); return; }
+  const d = now(), key = dateKey(d);
+  const ex = db.records.find(r=>r.code===code && r.date===key);
+  if(ex){
+    showResult('dup',`<b>${esc(s.name)}</b>Өнөөдөр аль хэдийн бүртгэгдсэн — ${new Date(ex.ts).toLocaleTimeString('en-GB',{timeZone:TZ,hour12:false})}`);
+    feedback(false); return;
+  }
+  const lateMin = evalLate(d);
+  db.records.push({code, date:key, ts:d.getTime(), time:fmtTime(d), late:lateMin, by:currentTeacher, src:syncSource});
+  save();
+  if(lateMin>0) showResult('late',`<b>${esc(s.name)}</b>${fmtTime(d)}-д ирсэн · ⏰ ${durText(lateMin)} хоцорсон`);
+  else showResult('ok',`<b>${esc(s.name)}</b>${fmtTime(d)}-д ирсэн · ✅ Цагтаа`);
+  feedback(true); renderRecent();
+}
+function showResult(cls,html){ result.className=cls; result.innerHTML=html; }
+function feedback(ok){
+  try{ navigator.vibrate && navigator.vibrate(ok?120:[80,60,80]); }catch(e){}
+  try{
+    const a=new (window.AudioContext||window.webkitAudioContext)(), o=a.createOscillator(), g=a.createGain();
+    o.frequency.value = ok?880:300; o.connect(g); g.connect(a.destination); g.gain.value=.15;
+    o.start(); o.stop(a.currentTime+(ok?.15:.3));
+  }catch(e){}
+}
+function renderRecent(){
+  const key = dateKey(now());
+  const recs = db.records.filter(r=>r.date===key).sort((a,b)=>b.ts-a.ts).slice(0,8);
+  recentList.innerHTML = recs.length ? recs.map(rowHTML).join('') : '<li class="sub">Өнөөдөр бүртгэл алга</li>';
+}
+function rowHTML(r){
+  const s = db.students.find(x=>x.code===r.code) || {name:r.code,cls:''};
+  return `<li><div><div class="nm">${esc(s.name)}</div><div class="sub">${esc(r.code)} · ${esc(s.cls||'')}</div></div>
+    <div><div class="tm">${r.time}</div>${r.late>0?`<span class="tag late">${durText(r.late)} хоцорсон</span>`:'<span class="tag ok">Цагтаа</span>'}</div></li>`;
+}
+
+/* ================== ИРЦИЙН ЖАГСААЛТ ================== */
+function fillClassFilter(){
+  const v = classFilter.value;
+  const cls = [...new Set(db.students.map(s=>s.cls).filter(Boolean))].sort();
+  classFilter.innerHTML = '<option value="">Бүх анги</option>'+cls.map(c=>`<option>${esc(c)}</option>`).join('');
+  classFilter.value = v;
+}
+function renderToday(){
+  const key = viewDate.value || dateKey(now()), cf = classFilter.value;
+  const studs = db.students.filter(s=>!cf || s.cls===cf);
+  const recs = db.records.filter(r=>r.date===key);
+  let ok=0, late=0, abs=0;
+  const rows = studs.map(s=>{
+    const r = recs.find(x=>x.code===s.code);
+    if(!r){ abs++; return {s, html:`<li><div><div class="nm">${esc(s.name)}</div><div class="sub">${esc(s.code)} · ${esc(s.cls||'')}</div></div><span class="tag abs">Ирээгүй</span></li>`, sort:Infinity}; }
+    r.late>0 ? late++ : ok++;
+    return {s, html:rowHTML(r), sort:r.ts};
+  }).sort((a,b)=>a.sort-b.sort);
+  stOk.textContent=ok; stLate.textContent=late; stAbs.textContent=abs;
+  todayList.innerHTML = rows.length ? rows.map(x=>x.html).join('') : '<li class="sub">Сурагч алга</li>';
+}
+function exportCSV(){
+  const key = viewDate.value, cf = classFilter.value;
+  const lines = [['Огноо','Код','Нэр','Анги','Ирсэн цаг','Төлөв','Хоцорсон (мин)','Бүртгэсэн багш']];
+  db.students.filter(s=>!cf||s.cls===cf).forEach(s=>{
+    const r = db.records.find(x=>x.code===s.code && x.date===key);
+    lines.push([key,s.code,s.name,s.cls||'', r?r.time:'', !r?'Ирээгүй':r.late>0?'Хоцорсон':'Цагтаа', r?r.late:'', r?r.by:'']);
+  });
+  const csv = '﻿'+lines.map(l=>l.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');
+  download(new Blob([csv],{type:'text/csv'}), 'irts_'+key+(cf?'_'+cf:'')+'.csv');
+}
+
+/* ================== ТОХИРГОО / НӨӨЦ ================== */
+function saveSettings(){
+  db.settings.start = setStart.value || '08:00';
+  db.settings.grace = Math.max(0, +setGrace.value||0);
+  save(); toast('Хадгалагдлаа');
+}
+function backup(){
+  download(new Blob([JSON.stringify(db,null,1)],{type:'application/json'}), 'irts_noots_'+dateKey(now())+'.json');
+}
+function restore(e){
+  const f = e.target.files[0]; if(!f) return;
+  const rd = new FileReader();
+  rd.onload = ()=>{ try{
+      const d = JSON.parse(rd.result);
+      if(!d.students||!d.records) throw 0;
+      if(!confirm('Одоогийн өгөгдлийг нөөцөөр солих уу?')) return;
+      db = d; save(); toast('Сэргээгдлээ'); renderStudents(); renderRecent();
+    }catch(x){ toast('Файл буруу байна'); } };
+  rd.readAsText(f); e.target.value='';
+}
+
+/* ================== ТУСЛАХ ================== */
+function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function download(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }
+let tt; function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('show'),2200); }
+
+/* ================== ЭХЛҮҮЛЭХ ================== */
+setInterval(tick, 250); tick();
+syncTime();
+setInterval(syncTime, 10*60*1000);            // 10 минут тутам дахин тааруулна
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) syncTime(); });
+manualCode.addEventListener('keydown',e=>{ if(e.key==='Enter') manualCheckIn(); });
+lgPin.addEventListener('keydown',e=>{ if(e.key==='Enter') login(); });
+if(currentTeacher && db.teachers.some(t=>t.name===currentTeacher)) enterApp();
+</script>
+</body>
+</html>
